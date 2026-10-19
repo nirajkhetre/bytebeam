@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# ByteBeam helper. Installed to /usr/local/bin/bytebeam by scripts/install.sh.
+#   bytebeam status | logs | add-controller NAME | remove-controller NAME | controllers
+#            reset-password | backup | homebridge-config | update
+set -euo pipefail
+REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)   # replaced with the real path on install
+DATA=$REPO/server/data
+PASSWD=/etc/mosquitto/bytebeam.passwd
+need_root() { [ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo bytebeam $*"; exit 1; }; }
+# Runs Python with the gateway's settings loaded (data/ is private, so callers need root).
+gw_python() { (cd "$REPO/server" && set -a && . "$DATA/bytebeam.env" && set +a && "$REPO/server/.venv/bin/python" "$@"); }
+
+case "${1:-help}" in
+  status)
+    for s in bytebeam mosquitto nginx; do printf '%-10s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"; done
+    curl -s http://127.0.0.1:8000/api/health && echo ;;
+
+  logs) journalctl -u bytebeam -f -n 50 ;;
+
+  add-controller)
+    need_root "$@"
+    name=${2:-}
+    [[ $name =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "Usage: sudo bytebeam add-controller NAME   (lowercase letters, digits, dashes; e.g. living-room)"; exit 1; }
+    [ "$name" != bytebeam-gateway ] || { echo "That name is reserved."; exit 1; }
+    pass=$(openssl rand -hex 12)
+    mosquitto_passwd -b "$PASSWD" "$name" "$pass" 2>/dev/null
+    chown root:mosquitto "$PASSWD" && chmod 640 "$PASSWD"
+    systemctl reload mosquitto 2>/dev/null || systemctl restart mosquitto
+    cat <<EOF
+Controller "$name" can now connect. Put these lines in firmware/bytebeam_controller/config.h:
+
+#define NODE_NAME       "$name"
+#define MQTT_HOST       "$(hostname)"
+#define MQTT_PASSWORD   "$pass"
+
+(Running this again for the same name replaces its password.)
+EOF
+    ;;
+
+  remove-controller)
+    need_root "$@"
+    [ -n "${2:-}" ] || { echo "Usage: sudo bytebeam remove-controller NAME"; exit 1; }
+    mosquitto_passwd -D "$PASSWD" "$2" && systemctl reload mosquitto
+    echo "Removed login for $2. Its devices stay in the dashboard until you delete them." ;;
+
+  controllers) need_root "$@"; cut -d: -f1 "$PASSWD" | grep -vx bytebeam-gateway || echo "(none yet)" ;;
+
+  reset-password)
+    need_root "$@"
+    pw=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)
+    gw_python -c 'import sys, gateway as g; g.set_setting("password_hash", g.hash_password(sys.argv[1])); g.execute("DELETE FROM sessions")' "$pw"
+    echo "New dashboard password: $pw   (all sessions were signed out)" ;;
+
+  backup)
+    need_root "$@"
+    out=${2:-$PWD/bytebeam-backup-$(date +%Y%m%d-%H%M%S).tar.gz}
+    sqlite3 "$DATA/bytebeam.db" ".backup '$DATA/bytebeam.db.bak'"
+    tar -czf "$out" -C "$REPO/server" --exclude data/bytebeam.db data /etc/mosquitto/bytebeam.passwd 2>/dev/null
+    rm -f "$DATA/bytebeam.db.bak"; chmod 600 "$out"
+    echo "Backup written to $out. It contains passwords and keys: keep it private." ;;
+
+  homebridge-config)
+    # Accessories for the homebridge-http-switch plugin, one per device.
+    need_root "$@"
+    gw_python -c '
+import json, gateway as g
+print(json.dumps([{"accessory": "HTTP-SWITCH", "name": d["name"] or "Relay %d" % d["id"], "switchType": "stateful",
+    "onUrl": "http://127.0.0.1:8000/api/hb/set/%d/1" % d["id"], "offUrl": "http://127.0.0.1:8000/api/hb/set/%d/0" % d["id"],
+    "statusUrl": "http://127.0.0.1:8000/api/hb/status/%d" % d["id"]} for d in g.rows("SELECT id, name FROM devices ORDER BY id")], indent=2))' ;;
+
+  update)
+    need_root "$@"
+    sudo -u "$(stat -c %U "$REPO")" git -C "$REPO" pull --ff-only
+    "$REPO/scripts/install.sh" ;;
+
+  *)
+    sed -n '3,4p' "$0" | sed 's/^# *//' ;;
+esac

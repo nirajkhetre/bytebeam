@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 300" width="980" height="300" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>ByteBeam setup in four steps</title>
+  <style>
+    .card { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1.5; }
+    .n { font-size: 15px; font-weight: 800; fill: #ffffff; }
+    .h { font-size: 14px; font-weight: 700; fill: #0f172a; }
+    .s { font-size: 11px; fill: #475569; }
+    .c { font-size: 10.5px; fill: #0f172a; font-family: 'JetBrains Mono', Consolas, monospace; }
+    .code { fill: #f1f5f9; }
+  </style>
+  <rect width="980" height="300" rx="16" fill="#f8fafc"/>
+  <rect x=".5" y=".5" width="979" height="299" rx="16" fill="none" stroke="#e2e8f0"/>
+  <text x="28" y="38" font-size="18" font-weight="700" fill="#0f172a">Setup in four steps (about 45 minutes)</text>
+
+  <g>
+    <rect class="card" x="28" y="56" width="220" height="220" rx="12"/>
+    <circle cx="54" cy="82" r="14" fill="#db2777"/><text x="54" y="87" class="n" text-anchor="middle">1</text>
+    <text x="76" y="87" class="h">Prepare the Pi</text>
+    <text x="44" y="116" class="s">Raspberry Pi OS Lite (64-bit) with</text>
+    <text x="44" y="132" class="s">SSH and Wi-Fi set in Pi Imager.</text>
+    <rect class="code" x="40" y="148" width="196" height="64" rx="6"/>
+    <text x="48" y="166" class="c">git clone &lt;repo&gt; bytebeam</text>
+    <text x="48" y="184" class="c">cd bytebeam</text>
+    <text x="48" y="202" class="c">sudo ./scripts/install.sh</text>
+    <text x="44" y="234" class="s">Prints your dashboard address</text>
+    <text x="44" y="250" class="s">and first password.</text>
+  </g>
+  <path d="M252 166 h14" stroke="#94a3b8" stroke-width="2"/>
+  <g>
+    <rect class="card" x="270" y="56" width="220" height="220" rx="12"/>
+    <circle cx="296" cy="82" r="14" fill="#2563eb"/><text x="296" y="87" class="n" text-anchor="middle">2</text>
+    <text x="318" y="87" class="h">Add a controller</text>
+    <text x="286" y="116" class="s">Give each ESP32 a name and its</text>
+    <text x="286" y="132" class="s">own MQTT login:</text>
+    <rect class="code" x="282" y="148" width="196" height="46" rx="6"/>
+    <text x="290" y="166" class="c">sudo bytebeam</text>
+    <text x="290" y="184" class="c">  add-controller living-room</text>
+    <text x="286" y="216" class="s">Copy the three printed lines into</text>
+    <text x="286" y="232" class="s">firmware config.h.</text>
+  </g>
+  <path d="M494 166 h14" stroke="#94a3b8" stroke-width="2"/>
+  <g>
+    <rect class="card" x="512" y="56" width="220" height="220" rx="12"/>
+    <circle cx="538" cy="82" r="14" fill="#0d9488"/><text x="538" y="87" class="n" text-anchor="middle">3</text>
+    <text x="560" y="87" class="h">Wire and flash</text>
+    <text x="528" y="116" class="s">Wire the relay board (low voltage</text>
+    <text x="528" y="132" class="s">first), set RELAY_PINS, then in</text>
+    <text x="528" y="148" class="s">Arduino IDE install the ESP32</text>
+    <text x="528" y="164" class="s">boards + ArduinoJson + PubSubClient</text>
+    <text x="528" y="180" class="s">and upload.</text>
+    <text x="528" y="212" class="s">Relays appear on the dashboard</text>
+    <text x="528" y="228" class="s">by themselves.</text>
+  </g>
+  <path d="M736 166 h14" stroke="#94a3b8" stroke-width="2"/>
+  <g>
+    <rect class="card" x="754" y="56" width="198" height="220" rx="12"/>
+    <circle cx="780" cy="82" r="14" fill="#7c3aed"/><text x="780" y="87" class="n" text-anchor="middle">4</text>
+    <text x="802" y="87" class="h">Make it yours</text>
+    <text x="770" y="116" class="s">Trust the certificate on your</text>
+    <text x="770" y="132" class="s">phone (for voice), rename and</text>
+    <text x="770" y="148" class="s">group devices, add schedules,</text>
+    <text x="770" y="164" class="s">and connect any AI provider</text>
+    <text x="770" y="180" class="s">in Settings.</text>
+  </g>
+</svg>

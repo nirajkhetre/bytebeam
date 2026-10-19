@@ -1,0 +1,15 @@
+*.db
+*.db-*
+.env
+__pycache__/
+.venv/
+*.key
+frontend/node_modules/
+.pytest_tmp/
+ui-*.png
+.dev.*
+*.previous
+data/
+agent.env
+*.pem
+*service-account*.json

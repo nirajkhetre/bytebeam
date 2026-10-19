@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>ByteBeam architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker>
+  </defs>
+  <style>
+    .box { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+    .h { font-size: 13px; font-weight: 700; fill: #0f172a; }
+    .s { font-size: 11px; fill: #475569; }
+    .l { fill: none; stroke: #475569; stroke-width: 2; marker-end: url(#a); }
+    .opt { stroke-dasharray: 6 4; }
+    .tag { font-size: 10.5px; fill: #334155; font-weight: 600; }
+  </style>
+  <rect width="980" height="560" rx="16" fill="#f8fafc"/>
+  <rect x=".5" y=".5" width="979" height="559" rx="16" fill="none" stroke="#e2e8f0"/>
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#0f172a">How ByteBeam fits together</text>
+  <text x="32" y="60" class="s">Everything needed to switch a relay runs on your own network. Dashed parts are optional.</text>
+
+  <!-- people / clients -->
+  <rect class="box" x="32" y="96" width="190" height="78" rx="10"/>
+  <text x="48" y="122" class="h">Phone / computer</text>
+  <text x="48" y="140" class="s">Dashboard, chat, voice</text>
+  <text x="48" y="156" class="s">https://bytebeam.local</text>
+  <rect class="box opt" x="32" y="214" width="190" height="62" rx="10"/>
+  <text x="48" y="240" class="h">Siri / Apple Home</text>
+  <text x="48" y="258" class="s">through Homebridge</text>
+  <rect class="box opt" x="32" y="316" width="190" height="62" rx="10"/>
+  <text x="48" y="342" class="h">Google Home</text>
+  <text x="48" y="360" class="s">experimental bridge</text>
+
+  <!-- Raspberry Pi -->
+  <rect x="290" y="86" width="330" height="410" rx="14" fill="#fdf2f8" stroke="#db2777" stroke-width="2"/>
+  <text x="306" y="112" class="h" fill="#9d174d">Raspberry Pi</text>
+  <text x="604" y="112" class="s" text-anchor="end">scripts/install.sh sets this up</text>
+  <rect class="box" x="306" y="126" width="298" height="46" rx="8"/>
+  <text x="320" y="148" class="h">nginx</text><text x="320" y="164" class="s">HTTPS with a local certificate</text>
+  <rect class="box" x="306" y="188" width="298" height="132" rx="8" stroke="#2563eb" stroke-width="2"/>
+  <text x="320" y="212" class="h">ByteBeam gateway (Python)</text>
+  <text x="320" y="232" class="s">• dashboard, history, schedules, timers</text>
+  <text x="320" y="250" class="s">• assistant with tool calling, confirmations</text>
+  <text x="320" y="268" class="s">• device registry: any number of relays</text>
+  <text x="320" y="286" class="s">• every command checked against the</text>
+  <text x="330" y="302" class="s">controller's own state report</text>
+  <rect class="box" x="306" y="336" width="140" height="62" rx="8"/>
+  <text x="320" y="360" class="h">SQLite</text><text x="320" y="378" class="s">encrypted API keys</text>
+  <rect class="box" x="464" y="336" width="140" height="62" rx="8"/>
+  <text x="478" y="360" class="h">Mosquitto</text><text x="478" y="378" class="s">MQTT broker</text>
+  <rect class="box opt" x="306" y="414" width="298" height="62" rx="8"/>
+  <text x="320" y="438" class="h">Homebridge / Google bridge</text><text x="320" y="456" class="s">talk to the gateway on the Pi only</text>
+
+  <!-- controllers -->
+  <rect class="box" x="704" y="226" width="240" height="96" rx="10" stroke="#0d9488" stroke-width="2"/>
+  <text x="720" y="252" class="h">ESP32 controller</text>
+  <text x="720" y="270" class="s">firmware/bytebeam_controller</text>
+  <text x="720" y="288" class="s">1–14 relay channels each</text>
+  <text x="720" y="306" class="s">reconnects, restores after power cuts</text>
+  <rect class="box" x="714" y="336" width="240" height="40" rx="10"/>
+  <text x="730" y="361" class="h">+ more controllers…</text>
+  <rect class="box" x="704" y="414" width="240" height="62" rx="10"/>
+  <text x="720" y="438" class="h">Relay boards → appliances</text>
+  <text x="720" y="456" class="s">lights, fans, pumps (see wiring guide)</text>
+
+  <!-- AI -->
+  <rect class="box opt" x="664" y="86" width="290" height="98" rx="10"/>
+  <text x="680" y="110" class="h">AI provider (your choice)</text>
+  <text x="680" y="130" class="s">OpenAI, Claude, Gemini, OpenRouter,</text>
+  <text x="680" y="146" class="s">Groq, Mistral, DeepSeek, any OpenAI-</text>
+  <text x="680" y="162" class="s">compatible API, or Ollama on your LAN</text>
+
+  <!-- arrows -->
+  <path class="l" d="M222 135 H306"/><text x="236" y="128" class="tag">HTTPS</text>
+  <path class="l opt" d="M222 245 H270 V447 H306"/>
+  <path class="l opt" d="M222 347 H258 V460 H306"/>
+  <path class="l" d="M455 172 V188"/>
+  <path class="l" d="M455 320 V336"/>
+  <path class="l" d="M534 320 V336"/><text x="540" y="331" class="tag">MQTT</text>
+  <path class="l" d="M604 368 H660 V274 H704"/><text x="612" y="362" class="tag">MQTT · Wi-Fi</text>
+  <path class="l" d="M824 322 V336"/>
+  <path class="l" d="M824 376 V414"/>
+  <path class="l opt" d="M604 222 H640 V140 H664"/><text x="608" y="216" class="tag">HTTPS</text>
+  <path class="l opt" d="M127 96 V76 H810 V86"/><text x="400" y="72" class="tag">voice: browser ↔ Gemini Live (short-lived token from the Pi)</text>
+
+  <text x="32" y="530" class="s">Local commands ("turn off hall light"), schedules, Siri and the dashboard keep working with no internet. The AI is only used for open-ended requests.</text>
+</svg>

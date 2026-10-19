@@ -1,0 +1,18 @@
+# Rendered by scripts/install.sh (@REPO@, @USER@ replaced). Edit the template, not /etc.
+[Unit]
+Description=ByteBeam gateway (dashboard, assistant, MQTT device control)
+After=network-online.target mosquitto.service
+Wants=network-online.target mosquitto.service
+
+[Service]
+User=@USER@
+WorkingDirectory=@REPO@/server
+EnvironmentFile=@REPO@/server/data/bytebeam.env
+ExecStart=@REPO@/server/.venv/bin/uvicorn gateway:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+MemoryMax=250M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

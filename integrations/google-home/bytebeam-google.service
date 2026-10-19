@@ -1,0 +1,21 @@
+# Optional Google Home bridge. Install (as root, replace @REPO@ and @USER@):
+#   sed -e "s|@REPO@|$PWD|g" -e "s|@USER@|$USER|g" integrations/google-home/bytebeam-google.service \
+#     | sudo tee /etc/systemd/system/bytebeam-google.service && sudo systemctl enable --now bytebeam-google
+[Unit]
+Description=ByteBeam Google Home bridge (experimental)
+After=bytebeam.service
+Requires=bytebeam.service
+
+[Service]
+User=@USER@
+WorkingDirectory=@REPO@/integrations/google-home
+Environment=GOOGLE_SERVICE_ACCOUNT_FILE=@REPO@/server/data/google-service-account.json
+Environment=BYTEBEAM_LOCAL_URL=http://127.0.0.1:8000
+ExecStart=@REPO@/server/.venv/bin/python google_bridge.py
+Restart=on-failure
+RestartSec=5
+MemoryMax=200M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

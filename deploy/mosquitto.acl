@@ -1,0 +1,6 @@
+# The gateway may use every ByteBeam topic.
+user bytebeam-gateway
+topic readwrite bytebeam/#
+
+# Each controller logs in with its own NODE_NAME and may only use bytebeam/<its name>/...
+pattern readwrite bytebeam/%u/#

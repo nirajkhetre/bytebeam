@@ -1,0 +1,21 @@
+# secrets
+secrets.h
+config.h
+*serviceAccount*.json*
+*service-account*.json
+*.env
+.env*
+*.key
+*.pem
+# runtime
+*.db
+*.db-*
+__pycache__/
+venv/
+.venv/
+node_modules/
+firebase-debug*.log
+.firebase/
+# build output (firmware binaries embed secrets.h)
+build/
+local/

@@ -1,0 +1,43 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: MQTT broker
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mosquitto
+          sudo systemctl stop mosquitto || true
+          mosquitto -p 1883 -d
+      - name: Tests
+        working-directory: server
+        run: |
+          pip install -r requirements.txt pytest
+          python -m pytest tests -q
+
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pins: ["{32}", "{32, 33, 25, 26}", "{32, 33, 25, 26, 27, 13, 23, 22, 21, 19, 18, 17, 16, 4}"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Toolchain
+        run: |
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install ArduinoJson PubSubClient
+      - name: Compile
+        run: |
+          cd firmware/bytebeam_controller
+          sed 's/#define RELAY_PINS .*/#define RELAY_PINS ${{ matrix.pins }}/' config.example.h > config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 .
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning scripts/install.sh scripts/bytebeam
