@@ -122,6 +122,46 @@ async def main():
                 assert (await http.get("/api/bridge/states")).json()["1"] is True
                 assert (await http.get("/api/hb/status/1")).json() == 1
 
+                # touchscreen: one state request, switching with receipts, loopback only
+                g.execute("INSERT INTO schedules(relay,action,time,days,type,enabled,label) VALUES(2,'off','23:59','[0,1,2,3,4,5,6]','daily',1,'Night')")
+                screen = (await http.get("/api/screen/state")).json()
+                assert screen["controllers"] >= 2 and screen["online"] is True
+                names = {d["id"]: d for d in screen["devices"]}
+                assert names[1]["name"] == FAN and names[1]["on"] is True and names[1]["changed_at"]
+                assert screen["next_schedule"]["label"] == "Night" and screen["next_schedule"]["at"] > time.time()
+                r = (await http.get("/api/screen/set/2/1")).json()
+                assert r["outcome"] == "reported" and g.state.outputs[(LEGACY, 2)] is True
+                assert g.one("SELECT source FROM actions ORDER BY ts DESC LIMIT 1")["source"] == "screen"
+                outside = httpx.AsyncClient(transport=httpx.ASGITransport(app=g.app, client=("192.168.1.9", 5000)), base_url="http://t")
+                assert (await outside.get("/api/screen/state")).status_code == 403
+                assert (await outside.get("/api/screen/set/2/0")).status_code == 403
+                g.execute("DELETE FROM schedules WHERE label='Night'")
+
+                # touchscreen settings from the dashboard, with Open-Meteo simulated
+                def openmeteo(request: httpx.Request):
+                    if request.url.host == "geocoding-api.open-meteo.com":
+                        return httpx.Response(200, json={"results": [{"name": "Pune", "admin1": "Maharashtra", "country": "India",
+                                                                      "latitude": 18.52, "longitude": 73.86}]})
+                    assert request.url.params["latitude"] == "18.52"
+                    return httpx.Response(200, json={"current": {"temperature_2m": 24.4, "apparent_temperature": 25.7,
+                                                                 "relative_humidity_2m": 64, "weather_code": 3, "is_day": 0},
+                                                     "daily": {"temperature_2m_max": [33.1], "temperature_2m_min": [17.6]}})
+
+                g.state.client = httpx.AsyncClient(transport=httpx.MockTransport(openmeteo))
+                assert (await http.get("/api/settings/screen")).json()["config"]["widgets"] == ["on_now", "next_schedule", "usage_today"]
+                place = (await http.get("/api/settings/screen/places?q=pune")).json()[0]
+                assert place["region"] == "Maharashtra, India"
+                layout = {"weather": True, "location": {"name": place["name"], "lat": place["lat"], "lon": place["lon"]},
+                          "units": "c", "widgets": ["on_now", f"quick:{pump['id']}"], "takeover": True,
+                          "takeover_seconds": 4, "sleep_minutes": 5}
+                assert (await http.put("/api/settings/screen", json=layout)).status_code == 200
+                assert (await http.put("/api/settings/screen", json={**layout, "widgets": ["rocket"]})).status_code == 422
+                await until(lambda: g.state.weather is not None)
+                screen = (await http.get("/api/screen/state")).json()
+                assert screen["weather"]["temp"] == 24.4 and screen["weather"]["location"] == "Pune"
+                assert screen["config"]["widgets"] == ["on_now", f"quick:{pump['id']}"] and screen["config"]["takeover_seconds"] == 4
+                assert str(1) in screen["usage_today"]
+
                 # stats and history
                 stats = (await http.get("/api/stats?days=7")).json()
                 assert len(stats["day_starts"]) == 7 and {1, 2, 3, 4, pump["id"], lamp["id"]} <= {d["id"] for d in stats["devices"]}

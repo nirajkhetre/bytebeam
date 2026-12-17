@@ -86,6 +86,26 @@
     $$('.usage-bars i').forEach(i=>{i.style.height=`${i.dataset.h}%`});  // CSP blocks style attributes, not CSSOM
     $('#activity-list').innerHTML=logs.length?logs.map(l=>`<article class="list-card"><span class="list-icon"><svg><use href="#i-${/^on/.test(l.action)?'power':'clock'}"/></svg></span><div class="list-info"><strong>${esc(l.relay?deviceName(l.relay):'All devices')} · ${esc(l.action)}</strong><small>${esc(fmt(l.ts))}</small></div><span class="chip">${esc(l.source)}</span></article>`).join(''):'<p class="muted">Nothing has happened yet.</p>';
   }catch(err){toast(err.message)}}
+
+  const WIDGETS={on_now:'On now',next_schedule:'Next schedule',usage_today:"Today's usage",controllers:'Controllers'};
+  function renderScreen(){const s=store.screen;if(!s)return;const c=s.config;
+    $('#screen-weather').checked=!!c.weather;$('#screen-units').value=c.units;$('#screen-takeover').checked=!!c.takeover;
+    $('#screen-takeover-seconds').value=String(c.takeover_seconds);$('#screen-sleep').value=String(c.sleep_minutes);
+    store.screenPlace=c.location;$('#screen-place-current').textContent=c.location?`Location: ${c.location.name}`:'No location set';
+    const opts=['<option value="">None</option>',...Object.entries(WIDGETS).map(([v,l])=>`<option value="${v}">${esc(l)}</option>`),...s.devices.map(d=>`<option value="quick:${d.id}">Quick switch: ${esc(d.name)}</option>`)].join('');
+    for(let i=0;i<3;i++){const sel=$(`#screen-w${i}`);sel.innerHTML=opts;sel.value=c.widgets[i]||''}
+    const w=s.weather;$('#screen-weather-now').textContent=w?`Now in ${w.location}: ${Math.round(w.temp)}°${w.units.toUpperCase()}`:''}
+  async function refreshScreen(){try{store.screen=await api('/api/settings/screen');renderScreen()}catch(err){toast(err.message)}}
+  $('#screen-place-search').onclick=async()=>{const q=$('#screen-place').value.trim();if(q.length<2){toast('Type at least two letters of your city.');return}
+    try{const places=await api(`/api/settings/screen/places?q=${encodeURIComponent(q)}`);const box=$('#screen-place-results');box.hidden=false;
+      box.innerHTML=places.length?places.map((p,i)=>`<button type="button" class="list-card" data-place="${i}"><div class="list-info"><strong>${esc(p.name)}</strong><small>${esc(p.region)}</small></div></button>`).join(''):'<p class="muted">No places found. Try another spelling.</p>';
+      box.querySelectorAll('[data-place]').forEach(b=>b.onclick=()=>{const p=places[Number(b.dataset.place)];store.screenPlace={name:p.name,lat:p.lat,lon:p.lon};$('#screen-place-current').textContent=`Location: ${p.name} (save to apply)`;box.hidden=true})}
+    catch(err){toast(err.message)}};
+  $('#screen-form').addEventListener('submit',async event=>{event.preventDefault();
+    const widgets=[0,1,2].map(i=>$(`#screen-w${i}`).value).filter(Boolean);
+    const payload={weather:$('#screen-weather').checked,location:store.screenPlace||null,units:$('#screen-units').value,widgets,
+      takeover:$('#screen-takeover').checked,takeover_seconds:Number($('#screen-takeover-seconds').value),sleep_minutes:Number($('#screen-sleep').value)};
+    try{await api('/api/settings/screen',{method:'PUT',body:JSON.stringify(payload)});await refreshScreen();toast('Screen settings saved. The Pi screen updates within a few seconds.')}catch(err){toast(err.message)}});
   async function voice(){
     const status=$('#voice-status'),button=$('#voice-button');
     if(voiceSession){voiceSession.stop();voiceSession=null;button.setAttribute('aria-pressed','false');return}
@@ -119,7 +139,7 @@
       voiceSession=current;await current.start();button.setAttribute('aria-pressed','true');
     }catch(err){voiceSession?.stop();voiceSession=null;status.textContent=err.message||'Voice could not start.';toast(status.textContent)}finally{button.disabled=false}
   }
-  async function boot(){try{store.state=await api('/api/state');$('#login').hidden=true;$('#app').hidden=false;appearance();page((location.hash||'#home').slice(1));await Promise.all([refreshSettings(),refreshSchedules(),refreshTools(),refreshChat()]);renderState();setInterval(refreshState,5000);setInterval(()=>{$('#top-clock').textContent=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(new Date())},1000)}catch{$('#login').hidden=false;$('#app').hidden=true}}
+  async function boot(){try{store.state=await api('/api/state');$('#login').hidden=true;$('#app').hidden=false;appearance();page((location.hash||'#home').slice(1));await Promise.all([refreshSettings(),refreshSchedules(),refreshTools(),refreshChat(),refreshScreen()]);renderState();setInterval(refreshState,5000);setInterval(()=>{$('#top-clock').textContent=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(new Date())},1000)}catch{$('#login').hidden=false;$('#app').hidden=true}}
   $('#login-form').addEventListener('submit',async event=>{event.preventDefault();$('#login-error').hidden=true;try{await api('/auth/login',{method:'POST',body:JSON.stringify({password:$('#login-password').value})});$('#login-password').value='';await boot()}catch(err){$('#login-error').textContent=err.message;$('#login-error').hidden=false}});
   $('#logout-button').addEventListener('click',async()=>{if(voiceSession){voiceSession.stop();voiceSession=null}try{await api('/auth/logout',{method:'POST'})}catch{}$('#app').hidden=true;$('#login').hidden=false});
   document.addEventListener('click',async event=>{const button=event.target.closest('button');if(!button)return;const d=button.dataset;if(d.page)page(d.page);if(d.toggleDevice)toggleDevice(Number(d.toggleDevice));if(d.editDevice)editDevice(Number(d.editDevice));if(d.editSchedule)editSchedule(Number(d.editSchedule));if(d.editTool)editTool(d.editTool);if(d.recordsTool)showToolRecords(d.recordsTool);if(d.prompt)sendChat(d.prompt);

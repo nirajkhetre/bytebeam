@@ -260,6 +260,8 @@ class State:
         self.client: httpx.AsyncClient | None = None
         self.locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.stop = asyncio.Event()
+        self.weather: dict | None = None
+        self.weather_wake = asyncio.Event()
 
     def node_online(self, node: str) -> bool:
         return self.mqtt is not None and self.nodes.get(node, {}).get("online", False)
@@ -470,7 +472,8 @@ async def lifespan(_: FastAPI):
     vault()
     state.stop = asyncio.Event()
     state.client = httpx.AsyncClient(timeout=3)
-    workers = [asyncio.create_task(mqtt_loop()), asyncio.create_task(schedule_loop()), asyncio.create_task(tool_loop())]
+    workers = [asyncio.create_task(mqtt_loop()), asyncio.create_task(schedule_loop()), asyncio.create_task(tool_loop()),
+               asyncio.create_task(weather_loop())]
     yield
     state.stop.set()
     for worker in workers:
@@ -627,6 +630,151 @@ async def hb_set(rid: int, requested: int, _: None = Depends(require_local)):
     if receipt["outcome"] != "reported":
         raise HTTPException(503, receipt["detail"])
     return requested
+
+
+def schedule_next(s: dict, now: datetime) -> float | None:
+    """Next time an enabled schedule will fire, as a timestamp."""
+    if s["type"] == "once":
+        return s["run_at"] if s["run_at"] and s["run_at"] > now.timestamp() else None
+    if s["type"] != "daily" or not s["time"]:
+        return None
+    hour, minute = map(int, s["time"].split(":"))
+    days = json.loads(s["days"] or "[]")
+    local = now.astimezone(zone())
+    for ahead in range(8):
+        date = local.date() + timedelta(days=ahead)
+        candidate = datetime(date.year, date.month, date.day, hour, minute, tzinfo=zone())
+        if candidate > local and (not days or date.weekday() in days):
+            return candidate.timestamp()
+    return None
+
+
+# ---------- touchscreen settings and weather ----------
+
+SCREEN_WIDGETS = {"on_now", "next_schedule", "usage_today", "controllers"}
+SCREEN_DEFAULTS = {"weather": True, "location": None, "units": "c",
+                   "widgets": ["on_now", "next_schedule", "usage_today"],
+                   "takeover": True, "takeover_seconds": 5, "sleep_minutes": 1}
+WEATHER_EVERY = 15 * 60
+
+
+def screen_config() -> dict:
+    return {**SCREEN_DEFAULTS, **setting("screen", {})}
+
+
+class ScreenLocation(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class ScreenInput(BaseModel):
+    weather: bool = True
+    location: ScreenLocation | None = None
+    units: str = "c"
+    widgets: list[str] = Field(default_factory=list, max_length=3)
+    takeover: bool = True
+    takeover_seconds: int = Field(default=5, ge=2, le=15)
+    sleep_minutes: int = Field(default=1, ge=0, le=120)
+
+
+async def refresh_weather() -> None:
+    """Fetch current weather from Open-Meteo (free, no key). Keeps the last good reading on failure."""
+    cfg = screen_config()
+    loc = cfg["location"]
+    if not (cfg["weather"] and loc):
+        state.weather = None
+        return
+    try:
+        r = await state.client.get("https://api.open-meteo.com/v1/forecast", timeout=15, params={
+            "latitude": loc["lat"], "longitude": loc["lon"], "timezone": "auto", "forecast_days": 1,
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day",
+            "daily": "temperature_2m_max,temperature_2m_min",
+            "temperature_unit": "fahrenheit" if cfg["units"] == "f" else "celsius"})
+        r.raise_for_status()
+        d = r.json()
+        cur, day = d["current"], d["daily"]
+        state.weather = {"location": loc["name"], "temp": cur["temperature_2m"], "feels": cur["apparent_temperature"],
+                         "humidity": cur["relative_humidity_2m"], "code": cur["weather_code"],
+                         "is_day": bool(cur["is_day"]), "high": day["temperature_2m_max"][0],
+                         "low": day["temperature_2m_min"][0], "units": cfg["units"], "updated": time.time()}
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+        print("weather update failed:", type(exc).__name__, flush=True)
+
+
+async def weather_loop() -> None:
+    while not state.stop.is_set():
+        await refresh_weather()
+        state.weather_wake.clear()
+        try:   # wake early when the location or units change
+            await asyncio.wait_for(asyncio.shield(state.weather_wake.wait()), WEATHER_EVERY)
+        except asyncio.TimeoutError:
+            pass
+
+
+@app.get("/api/settings/screen")
+def get_screen_settings(_: None = Depends(require_session)):
+    return {"config": screen_config(), "weather": state.weather,
+            "devices": [{"id": d["id"], "name": d["name"]} for d in state.devices()]}
+
+
+@app.put("/api/settings/screen")
+def update_screen_settings(body: ScreenInput, _: None = Depends(require_session)):
+    if body.units not in ("c", "f"):
+        raise HTTPException(422, "Units must be c or f")
+    ids = {d["id"] for d in state.devices()}
+    for w in body.widgets:
+        if w not in SCREEN_WIDGETS and not (w.startswith("quick:") and w[6:].isdigit() and int(w[6:]) in ids):
+            raise HTTPException(422, f"Unknown widget {w}")
+    cfg = body.model_dump()
+    old = screen_config()
+    set_setting("screen", cfg)
+    if (old["location"], old["units"], old["weather"]) != (cfg["location"], cfg["units"], cfg["weather"]):
+        state.weather_wake.set()
+    return {"config": screen_config()}
+
+
+@app.get("/api/settings/screen/places")
+async def search_places(q: str, _: None = Depends(require_session)):
+    if not 2 <= len(q.strip()) <= 80:
+        raise HTTPException(422, "Type at least two letters")
+    try:
+        r = await state.client.get("https://geocoding-api.open-meteo.com/v1/search", timeout=10,
+                                   params={"name": q.strip(), "count": 6, "language": "en", "format": "json"})
+        r.raise_for_status()
+        return [{"name": p["name"], "region": ", ".join(x for x in (p.get("admin1"), p.get("country")) if x),
+                 "lat": p["latitude"], "lon": p["longitude"]} for p in r.json().get("results", [])]
+    except (httpx.HTTPError, KeyError, ValueError):
+        raise HTTPException(502, "Place search is unavailable right now")
+
+
+# The touchscreen on the Pi: everything it shows in one local-only request.
+@app.get("/api/screen/state")
+def screen_state(_: None = Depends(require_local)):
+    now = datetime.now(timezone.utc)
+    names = {d["id"]: d["name"] for d in state.devices()}
+    upcoming = sorted(((t, s) for s in rows("SELECT * FROM schedules WHERE enabled=1")
+                       if (t := schedule_next(s, now))), key=lambda x: x[0])
+    nxt = None
+    if upcoming:
+        t, s = upcoming[0]
+        nxt = {"at": t, "label": s["label"] or f"{names.get(s['relay'], 'Device')} {s['action']}",
+               "action": s["action"], "device": names.get(s["relay"])}
+    changed = {r["relay"]: r["ts"] for r in rows("SELECT relay, MAX(ts) AS ts FROM events GROUP BY relay")}
+    return {"time": now.timestamp(), "utc_offset": int(now.astimezone(zone()).utcoffset().total_seconds()),
+            "broker": state.mqtt is not None, "online": state.online, "controllers": len(state.nodes),
+            "devices": [{"id": d["id"], "name": d["name"], "room": d["room"], "icon": d["icon"],
+                         "online": d["online"], "on": d["on"], "changed_at": changed.get(d["id"])}
+                        for d in state.devices()],
+            "next_schedule": nxt, "config": screen_config(), "weather": state.weather,
+            "usage_today": {d["id"]: d["on_minutes"][-1] for d in stats(1, None)["devices"]}}
+
+
+@app.get("/api/screen/set/{rid}/{requested}")
+async def screen_set(rid: int, requested: int, _: None = Depends(require_local)):
+    if requested not in (0, 1):
+        raise HTTPException(422)
+    return await state.set_relay(rid, bool(requested), "screen")
 
 
 def validated_schedule(body: ScheduleInput) -> tuple[str | None, str, float | None]:
